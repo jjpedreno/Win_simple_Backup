@@ -22,7 +22,11 @@ param(
 
     [switch]$DryRun,
 
-    [switch]$DebugMode
+    [switch]$DebugMode,
+
+    [switch]$Use7Zip,
+
+    [string]$SevenZipPath
 )
 
 function Write-Log {
@@ -118,9 +122,28 @@ if (-not (Test-Path $dest)) {
     if (-not $DryRun) { New-Item -Path $dest -ItemType Directory -Force | Out-Null }
 }
 
-$logfile = Join-Path -Path $dest -ChildPath "backup.log"
+$logFile = Join-Path -Path $dest -ChildPath "backup.log"
 
-Write-Log "Backup run started. Config: $ConfigPath. DaysToKeep=$DaysToKeep. DryRun=$DryRun. Debug=$DebugMode" $logFile
+Write-Log "Backup run started. Config: $ConfigPath. DaysToKeep=$DaysToKeep. DryRun=$DryRun. Debug=$DebugMode. Use7Zip=$Use7Zip" $logFile
+
+# Resolve 7-Zip path when requested
+if ($Use7Zip) {
+    if ($SevenZipPath) {
+        if (Test-Path $SevenZipPath) { $sevenZipExe = $SevenZipPath } else { Write-Log "Provided 7z path not found: $SevenZipPath" $logFile; Write-Host "Provided 7z path not found: $SevenZipPath" -ForegroundColor Red; exit 1 }
+    } else {
+        # Try to find 7z in PATH or default install locations
+        $cmd = Get-Command -Name '7z' -ErrorAction SilentlyContinue
+        if ($cmd) { $sevenZipExe = $cmd.Source } else {
+            $candidates = @(
+                "C:\Program Files\7-Zip\7z.exe",
+                "C:\Program Files (x86)\7-Zip\7z.exe"
+            )
+            $found = $candidates | Where-Object { Test-Path $_ }
+            if ($found) { $sevenZipExe = $found } else { Write-Log "7z.exe not found. Install 7-Zip or provide -SevenZipPath." $logFile; Write-Host "7z.exe not found. Install 7-Zip or provide -SevenZipPath." -ForegroundColor Red; exit 1 }
+        }
+    }
+    Write-Log "Using 7-Zip executable: $sevenZipExe" $logFile
+}
 
 if (-not $config.folders -or $config.folders.Count -eq 0) {
     Write-Host "No folders configured to backup." -ForegroundColor Yellow
@@ -143,7 +166,8 @@ foreach ($f in $config.folders) {
         continue
     }
 
-    $fileName = "Backup_${prefix}_${date}.zip"
+    if ($Use7Zip) { $ext = '7z' } else { $ext = 'zip' }
+    $fileName = "Backup_${prefix}_${date}.$ext"
     $destPath = Join-Path -Path $dest -ChildPath $fileName
 
     Write-Log "Preparing backup: '$folderPath' -> '$destPath'" $logFile
@@ -153,13 +177,31 @@ foreach ($f in $config.folders) {
         continue
     }
 
-    try {
-        # Use Compress-Archive (built-in). Overwrite if exists.
-        if (Test-Path $destPath) { Remove-Item -Path $destPath -Force -ErrorAction SilentlyContinue }
-        Compress-Archive -Path (Join-Path -Path $folderPath -ChildPath '*') -DestinationPath $destPath -Force -ErrorAction Continue
-        Write-Log "Created: $destPath" $logFile
-    } catch {
-        Write-Log "Error creating archive for $folderPath : $_" $logFile
+    if ($Use7Zip) {
+        try {
+            if (Test-Path $destPath) { Remove-Item -Path $destPath -Force -ErrorAction SilentlyContinue }
+            # Build 7z arguments: a = add, -t7z explicit, -mx=9 maximum, -r recurse, -ssw compress shared (ignore some locks), -y yes
+            $sourceSpec = Join-Path -Path $folderPath -ChildPath '*'
+            # Escaping characters is the grave accent? What the fuck is wrong with Powershell. SERIOUSLY???
+            $sevenArgs = @('a', '-t7z', "`"${destPath}`"", "`"${sourceSpec}`"", '-mx=9', '-r', '-ssw', '-y')
+            Write-Log "Running: $sevenZipExe $($sevenArgs -join ' ')" $logFile
+            $proc = Start-Process -FilePath $sevenZipExe -ArgumentList $sevenArgs -NoNewWindow -Wait -PassThru
+            if ($proc.ExitCode -ne 0) {
+                Write-Log "7z exited with code $($proc.ExitCode) for $folderPath. Archive may be incomplete." $logFile
+            } else {
+                Write-Log "Created: $destPath" $logFile
+            }
+        } catch {
+            Write-Log "Error creating 7z archive for $folderPath : $_" $logFile
+        }
+    } else {
+        try {
+            if (Test-Path $destPath) { Remove-Item -Path $destPath -Force -ErrorAction SilentlyContinue }
+            Compress-Archive -Path (Join-Path -Path $folderPath -ChildPath '*') -DestinationPath $destPath -Force -ErrorAction Continue
+            Write-Log "Created: $destPath" $logFile
+        } catch {
+            Write-Log "Error creating archive for $folderPath : $_" $logFile
+        }
     }
 }
 
@@ -168,8 +210,7 @@ Write-Log "Deleting backups older than $DaysToKeep days in $dest" $logFile
 if (-not $DryRun) {
     try {
         $threshold = (Get-Date).AddDays(-$DaysToKeep)
-        $pattern = 'Backup_*_*.zip'
-        $oldFiles = Get-ChildItem -Path $dest -Filter $pattern -File -ErrorAction SilentlyContinue | Where-Object { $_.LastWriteTime -lt $threshold }
+        $oldFiles = Get-ChildItem -Path $dest -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^Backup_.+_\d{8}\.(zip|7z)$' -and $_.LastWriteTime -lt $threshold }
         foreach ($of in $oldFiles) {
             try {
                 Write-Log "Deleting old backup: $($of.FullName) (LastWrite: $($of.LastWriteTime))" $logFile

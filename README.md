@@ -1,5 +1,11 @@
 # Backup Script (PowerShell)
 
+> [!WARNING]
+> First of all, yes, I used Copilot to generate this script.
+> In my defense, Powerhell is disgusting and would rather use AI than learn this awful language.
+> Other than that, it works well...
+
+
 Files added:
 - `backup.ps1` - PowerShell script to compress/backup folders, rotate old backups, supports dry-run and debug.
 - `backup-config.yaml` - Example configuration file.
@@ -37,7 +43,32 @@ Notes:
 - `-DryRun` will only show what would happen without creating or deleting files.
 - `-DebugMode` prints extra traces to the console.
 
-If you want 7z instead of ZIP, install 7-Zip and modify the script to call the 7z CLI accordingly.
+
+### Using 7-Zip for compression
+
+The scripts now support using 7-Zip for compression (recommended if you want smaller archives and maximum compression).
+
+- Install 7-Zip: https://www.7-zip.org/
+- The backup script accepts `-Use7Zip` to enable 7z output and `-SevenZipPath` to point to a custom `7z.exe` if it's not on your PATH.
+- When `-Use7Zip` is active the archive name will end in `.7z` and the script uses 7z options:
+  - `-mx=9` (Maximum compression)
+  - `-ssw` (compress shared/open files when possible)
+
+Examples:
+
+```powershell
+# Use 7z, automatic detection of 7z.exe
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "D:\Google_Drive\Mi unidad\Code\Win_simpe_Backup\backup.ps1" -ConfigPath "D:\Google_Drive\Mi unidad\Code\Win_simpe_Backup\backup-config.yaml" -DaysToKeep 30 -Use7Zip
+
+# Use wrapper and enable 7z through wrapper
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "D:\Google_Drive\Mi unidad\Code\Win_simpe_Backup\run-backup-wrapper.ps1" -DaysToKeep 30 -Use7Zip
+
+# If 7z.exe is in a non-standard location
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "D:\Google_Drive\Mi unidad\Code\Win_simpe_Backup\backup.ps1" -ConfigPath "D:\Google_Drive\Mi unidad\Code\Win_simpe_Backup\backup-config.yaml" -DaysToKeep 30 -Use7Zip -SevenZipPath "C:\Program Files\7-Zip\7z.exe"
+```
+
+Notes about locked files:
+- The script passes the `-ssw` option to 7z which attempts to compress files open for writing. Some locked files still cannot be read; the archive command will log errors but the script will continue and keep other files.
 
 ## Task Scheduler (Run Periodically)
 
