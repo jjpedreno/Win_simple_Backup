@@ -1,0 +1,10 @@
+destination_folder: "C:\test_bk"
+folders:
+  - prefix: "folder1"
+    folder: "C:\test_folder1"
+  - prefix: "folder2"
+    folder: "C:\test_folder_2"
+
+# Notes:
+# - Replace paths above with the actual absolute paths you want to backup.
+# - You can also provide a .json config instead; the script accepts JSON as well.
