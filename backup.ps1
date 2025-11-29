@@ -213,7 +213,8 @@ if (-not $DryRun) {
         $oldFiles = Get-ChildItem -Path $dest -File -ErrorAction SilentlyContinue | Where-Object { $_.Name -match '^Backup_.+_\d{8}\.(zip|7z)$' -and $_.LastWriteTime -lt $threshold }
         foreach ($of in $oldFiles) {
             try {
-                Write-Log "Deleting old backup: $($of.FullName) (LastWrite: $($of.LastWriteTime))" $logFile
+                $lastWriteTime = $of.LastWriteTime.ToString('yyyy-MM-dd')
+                Write-Log "Deleting old backup: $($of.FullName) (LastWrite: $($lastWriteTime))" $logFile
                 Remove-Item -Path $of.FullName -Force -ErrorAction Stop
             } catch {
                 Write-Log "Failed to delete $($of.FullName): $_" $logFile
